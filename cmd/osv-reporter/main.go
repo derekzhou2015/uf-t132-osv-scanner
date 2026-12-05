@@ -37,6 +37,29 @@ func splitLastArg(args []string) []string {
 	return args
 }
 
+// routesMachineReadableOutputToStdout reports whether any of the
+// --output-files/--output entries writes a machine-readable format (such as
+// csv, json or sarif) directly to stdout.
+func routesMachineReadableOutputToStdout(outputPaths []string) bool {
+	for _, outputEntry := range outputPaths {
+		format := "sarif"
+		target := outputEntry
+
+		// Entries use the form "format:path"; without a colon the sarif
+		// default format and the whole entry as the path are used.
+		if preColon, postColon, found := strings.Cut(outputEntry, ":"); found {
+			target = postColon
+			format = preColon
+		}
+
+		if target == "#stdout" && reporter.IsMachineReadable(format) {
+			return true
+		}
+	}
+
+	return false
+}
+
 func run(args []string, stdout, stderr io.Writer) int {
 	logger := cmdlogger.New(stdout, stderr)
 
@@ -118,6 +141,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 			oldPath := cmd.String("old")
 			newPath := cmd.String("new")
 
+			// Resolve the configured outputs before loading the scan JSON so
+			// that runtime logs (including JSON parse warnings) are routed to
+			// stderr whenever a machine-readable export targets stdout, and
+			// can never be interleaved with the structured export stream.
+			outputPaths := cmd.StringSlice("output-files")
+			if len(outputPaths) == 0 {
+				outputPaths = cmd.StringSlice("output")
+			}
+
+			stdoutTaken := routesMachineReadableOutputToStdout(outputPaths)
+			if stdoutTaken {
+				cmdlogger.SendEverythingToStderr()
+			}
+
 			oldVulns := models.VulnerabilityResults{}
 			if oldPath != "" {
 				oldVulns, err = ci.LoadVulnResults(oldPath)
@@ -156,14 +193,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 			}
 
 			showAllVulns := cmd.Bool("all-vulns")
-
-			stdoutTaken := false
-			outputPaths := cmd.StringSlice("output-files")
-
-			if len(outputPaths) == 0 {
-				outputPaths = cmd.StringSlice("output")
-			}
-
 			if len(outputPaths) != 0 {
 				for _, outputPath := range outputPaths {
 					format := "sarif"

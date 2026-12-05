@@ -272,6 +272,71 @@ osv-scanner scan --format json -L path/to/lockfile > /path/to/file.json
 
 ---
 
+### CSV
+
+CSV output is intended for exporting scan results into spreadsheets and
+downstream vulnerability ledgers.
+
+```bash
+osv-scanner scan --format csv -L path/to/lockfile > /path/to/file.csv
+```
+
+The `osv-reporter` action supports the same format when reading a scan JSON
+back, and both entry points always emit the identical columns in the same
+order:
+
+```bash
+osv-scanner-action-reporter --new scan.json --output-files csv:report.csv
+```
+
+The columns are:
+
+| Column | Meaning |
+| --- | --- |
+| Source | The lockfile, SBOM or other source the package was found in (type-prefixed) |
+| Ecosystem | The package ecosystem |
+| Package | The affected package name |
+| Version | The installed version (or commit when no version exists) |
+| Commit | The source commit, when applicable |
+| Vulnerability ID | The representative vulnerability identifier |
+| Aliases | Alias identifiers, joined with `; ` |
+| Severity | The CVSS score, or `N/A` when none is available |
+| Fixed Version | The next fixed version, or `No fix available` |
+| Summary | The vulnerability summary |
+| Details | The vulnerability details |
+| References | Reference URLs, joined with `; ` |
+| Package URL | The [Package URL](https://github.com/package-url/purl-spec) of the package |
+| Source Type | The source type (`lockfile`, `os`, `sbom`, `git`, ...) |
+
+The output follows these rules:
+
+- It is [RFC 4180](https://www.rfc-editor.org/rfc/rfc4180) compliant: fields
+  containing commas, double quotes or line breaks are quoted, embedded quotes
+  are doubled, and records use LF line endings. Each record always has the same
+  number of columns, so quoted commas or newlines never shift or drop columns.
+- A scan with no vulnerabilities still writes the header row and nothing else.
+- Each regular vulnerability is one row; packages spanning multiple ecosystems
+  produce separate rows without affecting the column layout.
+- As with the other machine-readable formats, runtime logs (for example, a
+  warning that a scan JSON could not be parsed) are sent to stderr, never mixed
+  into the CSV stream on stdout.
+
+#### Spreadsheet formula injection
+
+Values taken from lockfiles and vulnerability databases are untrusted input.
+Before a field is written, any value that begins with `=`, `+`, `-` or `@`
+(also after leading tabs or carriage returns) is prefixed with a single quote
+(`'`). Spreadsheet applications then treat the cell as literal text and never
+execute it as a formula.
+
+The guarding quote is part of the cell text, not of the original value. A
+ledger reading the CSV back losslessly should parse it as RFC 4180 CSV and, for
+each field, remove exactly one leading single quote when one is present; fields
+without the guard are returned unchanged. This round trip restores every
+original value while leaving the column layout untouched.
+
+---
+
 ### SARIF
 
 ```bash
